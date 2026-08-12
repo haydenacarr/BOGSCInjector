@@ -1,4 +1,9 @@
 use sysinfo::System;
+use std::process;
+use nix::sys::uio::{process_vm_readv};
+use nix::sys::uio::RemoteIoVec;
+use nix::unistd::Pid;
+use std::io::{IoSliceMut};
 
 fn main() {
     let prog_name: &'static str = env!("CARGO_PKG_NAME");
@@ -17,14 +22,32 @@ fn main() {
             candidate_pids.push(parent.map(|p| p.as_u32() as i32).unwrap_or(0));
         }
     }
+    if candidate_pids.is_empty() {
+        println!("No Process found");
+        process::exit(1);
+    }
 
     // Get the biggest parent pid as wine would be the smaller parent pid
-    let mut game_pid = candidate_pids[0];
+    let mut raw_pid = candidate_pids[0];
     for &i in candidate_pids.iter(){
-        if i > game_pid{
-            game_pid = i;
+        if i > raw_pid{
+            raw_pid = i;
         }
     }
-    println!("Game PID = {:5}", game_pid);
+    let game_pid = Pid::from_raw(raw_pid);
+    println!("Game PID = {}", game_pid);
 
+    
+    let mut raw_buffer: [u8; 1024] = [0; 1024];
+    let mut local_iov = [IoSliceMut::new(&mut raw_buffer)];
+    let remote_iov = [RemoteIoVec{base: 0xd66b34, len: 1024}]; // arbitrary base found by inspecting memory manually
+    match process_vm_readv(game_pid, &mut local_iov, &remote_iov){
+        Ok(bytes) => {
+        println!("Read {} bytes", bytes);
+        }
+        Err(e) => {
+        eprintln!("Failed to read memory: {}", e);
+        }
+    }
+    
 }
