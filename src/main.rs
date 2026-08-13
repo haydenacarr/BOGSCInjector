@@ -1,9 +1,10 @@
 use sysinfo::System;
 use std::process;
-use nix::sys::uio::{process_vm_readv};
-use nix::sys::uio::RemoteIoVec;
+use nix::sys::uio::{process_vm_readv, RemoteIoVec};
 use nix::unistd::Pid;
 use std::io::{IoSliceMut};
+use std::fs;
+
 
 fn main() {
     let prog_name: &'static str = env!("CARGO_PKG_NAME");
@@ -37,10 +38,12 @@ fn main() {
     let game_pid = Pid::from_raw(raw_pid);
     println!("Game PID = {}", game_pid);
 
-    
-    let mut raw_buffer: [u8; 1024] = [0; 1024];
+    // read the bytes in game memory
+    const BUFFER_SIZE: usize = 16;
+    const LOAD_ADDRESS: usize = 0x008F1240usize;
+    let mut raw_buffer: [u8; BUFFER_SIZE] = [0; BUFFER_SIZE];
     let mut local_iov = [IoSliceMut::new(&mut raw_buffer)];
-    let remote_iov = [RemoteIoVec{base: 0xd66b34, len: 1024}]; // arbitrary base found by inspecting memory manually
+    let remote_iov = [RemoteIoVec{base: LOAD_ADDRESS + 269555380, len: BUFFER_SIZE}]; 
     match process_vm_readv(game_pid, &mut local_iov, &remote_iov){
         Ok(bytes) => {
         println!("Read {} bytes", bytes);
@@ -49,5 +52,28 @@ fn main() {
         eprintln!("Failed to read memory: {}", e);
         }
     }
+
+    print!("Data: ");
+    for byte in &raw_buffer {
+        print!("{:02X} ", byte);
+    }
+    println!();
+
+    // load the gsc script into memory
+    let gsc_path = "/home/hayden/Code/BOGSCInjector/Bossam_Mod_Menu/PC/maps/mp/_development_dvars.gsc"; 
+    let script: Vec<u8> = match fs::read(gsc_path){
+        Ok(bytes) => {
+        println!("Read gsc script! size: {} bytes", bytes.len());
+        bytes
+        }
+        Err(e) => {
+        eprintln!("Failed to read memory: {}", e);
+        process::exit(1);
+        }
+    };
+
+    //for bytess in &script {
+    //    print!("{:02X} ", bytes);
+    //}
     
 }
